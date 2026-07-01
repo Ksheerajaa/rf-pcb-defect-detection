@@ -1,0 +1,9 @@
+# Core (install a CUDA build of torch separately, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126)
+torch>=2.1
+torchvision>=0.16
+numpy>=1.24
+pillow>=9.0
+scipy>=1.10
+scikit-learn>=1.2
+matplotlib>=3.6

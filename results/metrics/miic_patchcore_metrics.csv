@@ -1,0 +1,11 @@
+metric,max_f1_operating_point,high_recall_operating_point
+AUROC,0.9458,0.9458
+accuracy,0.9582,0.9107
+precision,0.8152,0.4796
+recall,0.6466,0.8103
+f1,0.7212,0.6026
+threshold,2.3913,2.1816
+TP,75,94
+FP,17,102
+TN,1255,1170
+FN,41,22

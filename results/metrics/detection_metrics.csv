@@ -1,0 +1,6 @@
+metric,value
+Precision,0.525
+Recall,0.184
+mAP@50,0.113
+mAP@50-95,0.036
+F1,0.272
