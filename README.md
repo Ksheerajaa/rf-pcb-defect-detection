@@ -56,7 +56,8 @@ in pure PyTorch + CUDA (no `ultralytics`)**:
 ├── rf_pcb_dataset/
 │   ├── classes.txt         # 7 defect classes
 │   └── _sources/           # 22 CC-licensed RF board images + provenance.csv
-├── models/best.pt          # trained YOLOv8 weights (Git LFS)
+├── models/best_int8.pt     # trained YOLOv8 weights, int8-quantized (~20 MB)
+├── decompress_model.py     # restore models/best.pt (fp32) from the int8 file
 ├── results/
 │   ├── figures/            # key result figures
 │   └── metrics/            # metric CSVs + real labels JSON
@@ -92,9 +93,10 @@ pip install -r requirements.txt
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 ```
 
-Git LFS is used for the model weights:
+The trained weights ship **int8-quantized** as `models/best_int8.pt` (~20 MB). Restore the
+usable fp32 checkpoint once:
 ```bash
-git lfs install && git lfs pull
+python decompress_model.py           # models/best_int8.pt -> models/best.pt
 ```
 
 ---
@@ -117,7 +119,7 @@ python eval_rf.py                   # synthetic per-class mAP
 python eval_real2.py                # real held-out (single view)
 python eval_tta.py                  # real held-out with multi-scale TTA (best)
 
-# 4) Predict on your own images
+# 4) Predict on your own images (run decompress_model.py first if you haven't)
 python yolov8_torch.py --mode predict --weights models/best.pt --source RF_Test --conf 0.2
 
 # MIIC anomaly detection (needs the MIIC dataset — see Data)
