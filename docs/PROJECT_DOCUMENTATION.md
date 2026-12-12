@@ -1,3 +1,5 @@
+> **Note on file locations:** this document was written before the code was reorganised into folders. Scripts it names now live in `src/`, `data_prep/`, `evaluation/`, `miic/` and `tools/` (see the table in the main README); `_make_labels.py` is now `data_prep/make_labels.py`, `_precache.py` is `data_prep/precache.py`, and `eval_real2.py` is `evaluation/eval_real.py`.
+
 # PCB / IC Fault Detection — Full Project Documentation
 
 **Scope:** end-to-end record of everything built in this project — datasets, models,

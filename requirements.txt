@@ -1,5 +1,5 @@
-# Core (install a CUDA build of torch separately, e.g.:
-#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126)
+# Core. For GPU training install a CUDA build of torch first, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 torch>=2.1
 torchvision>=0.16
 numpy>=1.24
@@ -7,3 +7,7 @@ pillow>=9.0
 scipy>=1.10
 scikit-learn>=1.2
 matplotlib>=3.6
+
+# Optional: only needed by some scripts in experimental/v2/
+# opencv-python>=4.8      # augment_real_v2.py, label_assist.py
+# ultralytics>=8.0        # train_baseline_ultralytics.py

@@ -1,0 +1,7 @@
+fold,subset,class,gt,precision,recall,map50,map5095
+0,all,solder_defect,140,0.000,0.000,0.000,0.000
+0,all,oxidation_corrosion,38,0.000,0.000,0.000,0.000
+0,all,trace_crack_open,38,0.000,0.000,0.000,0.000
+0,all,copper_short_bridge,22,0.000,0.000,0.000,0.000
+0,all,missing_screw,0,0.000,0.000,0.000,0.000
+0,all,coil_turn_defect,0,0.000,0.000,0.000,0.000

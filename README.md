@@ -1,180 +1,206 @@
-# RF-PCB Fault Detection — Cross-Domain Transfer Study
+# Cross-Domain Anomaly Detection and Synthetic Data Training for Defect Detection in RF PCBs
 
-Detecting manufacturing defects — especially **soldering defects** — on real RF/microwave
-PCBs, when almost no real defect data exists. Two detectors, both implemented **from scratch
-in pure PyTorch + CUDA (no `ultralytics`)**:
+Code for detecting manufacturing defects, especially **solder defects**, on real RF/microwave
+printed circuit boards when almost no real defect data exists. Two detectors, both written
+from scratch in plain PyTorch (no `ultralytics`):
 
-1. **PatchCore** anomaly detection on IC-microscopy images (MIIC).
-2. **YOLOv8-style** object detector (ResNet backbone → PAN-FPN → anchor-free DFL head) for
-   7 PCB defect classes, trained on a **synthetic RF-PCB dataset** and transfer-tested on
-   real RF boards.
+1. **PatchCore** anomaly detection, trained on IC-microscopy images (MIIC) and transferred to RF boards.
+2. A **YOLOv8-style detector** (ResNet18 backbone, PAN-FPN neck, anchor-free DFL head) for 7 PCB
+   defect classes, trained mainly on a **synthetic RF PCB dataset** and tested on real RF boards.
 
-> **Research question:** RF-PCB defect images are scarce. Can models trained on *available*
-> proxy data (IC microscopy, synthetic PCB defects) transfer to real RF boards?
+This repository accompanies the IEEE Access manuscript *"Cross-Domain Anomaly Detection and
+Synthetic Data Training for Defect Detection in RF Printed Circuit Boards"*.
+
+<p align="center"><img src="results/figures/real_detections_TTA.png" width="800"><br>
+<em>Solder-defect detections on real RF boards (multi-scale TTA). Green dashed boxes are the hand labels.</em></p>
 
 ---
 
-## Headline Results
+## Results
 
 | Task | Metric | Value |
 |---|---|---|
-| MIIC anomaly detection (PatchCore) | Image-level **AUROC** | **0.9458** (Acc 95.8%, F1 0.72) |
-| RF synthetic 7-class detection (YOLOv8) | **mAP@50 / mAP@50-95** | **0.506 / 0.237** |
-| RF real solder detection (held-out) | **F1 / Recall** (multi-scale TTA) | 0.52 / 0.73 *(see caveat)* |
+| MIIC anomaly detection (PatchCore) | Image-level AUROC | **0.9458** (95% CI 0.926–0.963) |
+| Synthetic RF validation, 7 classes | mAP@50 / mAP@50:95 | **0.506 / 0.237** |
+| Synthetic RF validation, defective vs normal | Image-level AUC | **0.986** |
+| Real held-out RF boards (RF4, RF7, RF8, RF11) | Recall / F1, multi-scale TTA | **0.73 / 0.516** |
+| Real held-out RF boards | Region-level AUC (single / TTA / TTA + flip) | **0.828 / 0.849 / 0.912** |
 
-> ⚠️ **Honest caveat:** the real test set is only **11 defect boxes / 4 boards**, so the real
-> F1 is **variance-dominated** — retraining the same config gives F1 anywhere in ~0.3–0.6.
-> Treat real numbers as a noisy band, not point estimates. The synthetic mAP and MIIC AUROC
-> are stable. See [docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md) (Finding #0).
-
-<p align="center"><img src="results/figures/real_detections_TTA.png" width="800"><br>
-<em>Solder-defect detections on real RF boards (multi-scale TTA). Green dashed = labels.</em></p>
-
-<p align="center"><img src="results/figures/anomaly_heatmaps.png" width="800"><br>
-<em>PatchCore anomaly heatmaps on MIIC IC-microscopy images.</em></p>
+The real test set is small (11 defect boxes on 4 held-out boards), so the real-board numbers
+carry wide confidence intervals; the full ROC results are in
+[`results/roc/roc_results.json`](results/roc/roc_results.json).
 
 ---
 
-## Repository Structure
+## Repository layout
 
 ```
 .
-├── yolov8_torch.py         # pure-torch YOLOv8 (model + train + inference)
-├── patchcore_miic.py       # PatchCore anomaly detection (MIIC)
-├── frcnn_torch.py          # Faster R-CNN comparison (torchvision, COCO-pretrained)
-├── build_rf_dataset.py     # synthetic 7-class RF-PCB dataset generator
-├── fetch_rf_normals.py     # scrape CC-licensed RF board images (Wikimedia)
-├── augment_real.py         # augment the 15 real boards into training data
-├── _precache.py            # resize-cache images for fast training
-├── eval_rf.py              # synthetic-val mAP (per class)
-├── eval_real2.py           # real held-out evaluation
-├── eval_tta.py             # multi-scale test-time augmentation
-├── eval_wbf.py             # weighted box fusion (comparison)
-├── _make_labels.py         # render/store the hand labels for the 15 real boards
-├── miic_*.py               # MIIC supporting scripts (metrics, graphs, inference panels)
-├── RF_Test/                # 15 real RF board photos (with real solder defects)
-├── rf_pcb_dataset/
-│   ├── classes.txt         # 7 defect classes
-│   └── _sources/           # 22 CC-licensed RF board images + provenance.csv
-├── models/best_int8.pt     # trained YOLOv8 weights, int8-quantized (~20 MB)
-├── decompress_model.py     # restore models/best.pt (fp32) from the int8 file
-├── results/
-│   ├── figures/            # key result figures
-│   └── metrics/            # metric CSVs + real labels JSON
-└── docs/                   # full documentation (.md + .docx)
+├── src/                     core models (imported by the scripts below)
+│   ├── yolov8_torch.py        YOLOv8-style detector: model, training, inference, `--mode train|predict`
+│   ├── patchcore_miic.py      PatchCore anomaly detection on MIIC
+│   ├── frcnn_torch.py         Faster R-CNN (MobileNetV3-FPN) comparison baseline
+│   └── quantize_model.py      compress a checkpoint to int8 / fp16 for distribution
+├── data_prep/               build the training data
+│   ├── fetch_rf_normals.py    download CC-licensed RF board photos from Wikimedia Commons (optional)
+│   ├── build_rf_dataset.py    render the 7-class synthetic defect dataset
+│   ├── make_labels.py         write the hand labels of the 15 real boards -> outputs/rf_real_labels.json
+│   ├── augment_real.py        add augmented real boards to training; hold out RF4/7/8/11 as the real test set
+│   └── precache.py            cache resized images for faster training
+├── evaluation/              evaluate the trained detector
+│   ├── eval_rf.py             synthetic validation mAP per class
+│   ├── eval_real.py           real held-out boards, single view
+│   ├── eval_tta.py            real held-out boards, multi-scale TTA (the paper's main result)
+│   ├── eval_wbf.py            weighted box fusion comparison
+│   └── rf_performance_graphs.py  PR / F1 curves and confusion matrix
+├── miic/                    PatchCore supporting scripts (metrics, graphs, heatmap panels, inference on new images)
+├── paper/                   analysis and figures added for the IEEE Access revision
+│   ├── roc_dump.py            run the detector once and save all scores (no training)
+│   ├── roc_analysis.py        ROC curves, AUC and bootstrap / Wilson CIs -> results/roc/
+│   └── figures/               architecture diagram (arch_fig.py) and figure clean-up helpers
+├── tools/decompress_model.py  restore models/best.pt from the compressed weights
+├── models/                  trained detector weights (see "Trained weights")
+├── RF_Test/                 15 real RF board photos
+├── rf_pcb_dataset/          class list + 25 Creative-Commons RF board photos used as synthesis backgrounds
+├── results/                 figures, metric CSVs, real-board labels, ROC results
+├── results_v2/              outputs of the experimental v2 work
+├── docs/                    full project write-up (.md and .docx)
+└── experimental/v2/         work in progress: 8-class RF-specific taxonomy and k-fold training (not used in the paper)
 ```
 
-The generated synthetic dataset (~1,200 images) is **not** committed — it is regenerated from
-`RF_Test/` + `rf_pcb_dataset/_sources/` by `build_rf_dataset.py` (see Usage).
-
----
-
-## Defect Classes (7)
-
-`missing_hole · mouse_bite · open_circuit · short · spur · spurious_copper · solder_defect`
-
-The first six follow the PKU PCB-DATASET scheme (synthesized with distinct colour/shape
-signatures); `solder_defect` is rendered as photorealistic silver-grey solder to match the
-real hand-soldered RF boards.
-
-<p align="center">
-<img src="results/figures/_class_preview.png" width="360">
-<img src="results/figures/_solder_preview.png" width="430"><br>
-<em>Left: the 6 distinct synthetic PKU classes. Right: realistic synthetic solder defects.</em></p>
+Run every command **from the repository root**. Scripts outside `src/` locate the root
+themselves, so they also work when launched from another folder.
 
 ---
 
 ## Installation
 
 ```bash
-python -m venv venv && source venv/bin/activate      # (Windows: venv\Scripts\activate)
+git clone <your-repo-url> && cd <repo>
+python -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126   # match your CUDA version, or omit for CPU
 pip install -r requirements.txt
-# CUDA build of torch (match your CUDA version), e.g. cu126:
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 ```
 
-The trained weights ship **int8-quantized** as `models/best_int8.pt` (~20 MB). Restore the
-usable fp32 checkpoint once:
+Checked with Python 3.13 and PyTorch 2.x (CPU). Training was done on a 4 GB laptop GPU (RTX 2050);
+inference and evaluation also run on CPU.
+
+## Trained weights
+
+| File | Size | Notes |
+|---|---|---|
+| `models/best_fp16.pt` | ~40 MB | exact model used in the paper; reproduces R 0.727 / F1 0.516 with TTA |
+| `models/best_int8.pt` | ~20 MB | smaller int8 copy; real-board F1 differs slightly (≈0.42–0.47) |
+
+Restore a normal fp32 checkpoint once after cloning (uses the fp16 file when present):
+
 ```bash
-python decompress_model.py           # models/best_int8.pt -> models/best.pt
+python tools/decompress_model.py        # -> models/best.pt
 ```
+
+The evaluation scripts load `runs_rf/best.pt` if you have trained your own model, otherwise
+`models/best.pt`. Set `WEIGHTS=path/to/file.pt` to use another checkpoint.
 
 ---
 
 ## Usage
 
+### Reproduce the real-board result with the shipped model
+
 ```bash
-# 1) Build the synthetic RF dataset (fetch CC normals, synthesize defects, augment real)
-python fetch_rf_normals.py          # optional: add more CC-licensed RF boards
-python build_rf_dataset.py          # -> rf_pcb_dataset/images, masks, labels, annotations.csv
-python augment_real.py              # merge augmented real boards + hold out RF4/7/8/11
-python _precache.py                 # cache resized images
+python tools/decompress_model.py
+python data_prep/make_labels.py       # real-board hand labels -> outputs/rf_real_labels.json
+python evaluation/eval_tta.py         # TTA 384+512: best F1 0.516 (P 0.400, R 0.727)
+python evaluation/eval_real.py        # single-view sweep over confidence thresholds
+```
 
-# 2) Train the pure-torch YOLOv8
-python yolov8_torch.py --mode train --epochs 20 --imgsz 384 --batch 4 --workers 0
+### Detect defects on your own images
 
-# 3) Evaluate
-python _make_labels.py              # write the real-board hand labels -> outputs/rf_real_labels.json
-python eval_rf.py                   # synthetic per-class mAP
-python eval_real2.py                # real held-out (single view)
-python eval_tta.py                  # real held-out with multi-scale TTA (best)
+```bash
+python src/yolov8_torch.py --mode predict --weights models/best.pt --source path/to/images --conf 0.2
+# annotated images are written to runs_rf/predict/
+```
 
-# 4) Predict on your own images (run decompress_model.py first if you haven't)
-python yolov8_torch.py --mode predict --weights models/best.pt --source RF_Test --conf 0.2
+### Rebuild the synthetic dataset and retrain
 
-# MIIC anomaly detection (needs the MIIC dataset — see Data)
-IMG_SIZE=384 python patchcore_miic.py
+```bash
+python data_prep/fetch_rf_normals.py  # optional: more CC-licensed RF boards
+python data_prep/build_rf_dataset.py  # -> rf_pcb_dataset/images, masks, labels, annotations.csv
+python data_prep/make_labels.py
+python data_prep/augment_real.py      # adds 132 augmented real images, holds out RF4/7/8/11
+python data_prep/precache.py
+python src/yolov8_torch.py --mode train --epochs 20 --imgsz 384 --batch 4 --workers 0
+python evaluation/eval_rf.py          # synthetic per-class mAP
+python evaluation/eval_tta.py         # real held-out boards
+```
+
+`build_rf_dataset.py` reads `NORMAL_AUG` and `DEFECT_PER_SRC` from the environment to control
+the dataset size.
+
+### PatchCore on MIIC
+
+Download the MIIC dataset (Microscopic Images of Integrated Circuits, ICIP 2021) and place
+`Anomaly_train/` and `Anomaly_test/` under `data/`. Then:
+
+```bash
+IMG_SIZE=384 python src/patchcore_miic.py         # writes outputs/scores.npy, y_true.npy, results.csv
+python miic/miic_performance_graphs.py            # ROC / PR curves and confusion matrix
+python miic/miic_infer.py --input RF_Test         # anomaly heatmaps on the real RF boards
+```
+
+### ROC / AUC analysis (paper, Section VIII-D)
+
+Needs the synthetic dataset (above), the MIIC scores and the real-board labels:
+
+```bash
+python paper/roc_dump.py                          # detector scores -> outputs/roc_raw.json
+python paper/roc_analysis.py --out-dir results/roc  # -> roc_results.json, fig_roc.png
+```
+
+### Faster R-CNN comparison
+
+```bash
+python src/frcnn_torch.py --help
 ```
 
 ---
 
-## Methods & Key Techniques (with verdicts)
+## Defect classes
 
-| Technique | Verdict |
-|---|---|
-| Transfer learning (ImageNet ResNet18 backbone) | ✅ enabled convergence (from-scratch failed) |
-| Focal loss + detection-head bias init | ✅ fixed confidence collapse |
-| Distinct class colour/shape signatures | ✅ synthetic mAP 0.19 → 0.67 (fixed class confusion) |
-| Realistic solder rendering + real-board augmentation | ✅ enabled real solder transfer |
-| Multi-scale Test-Time Augmentation | ✅ best inference-time F1 lever (+~13%) |
-| ResNet34 backbone / photometric augmentation | ❌ raised synthetic mAP but hurt real transfer |
-| Weighted Box Fusion | ➖ ties NMS on region-hit metric |
-| Faster R-CNN (COCO-pretrained) | ➖ under-trained on 4 GB GPU; not adopted |
-| Training-based fine-tuning (oversample real) | ❌ overfits the ~5 real boards; regressed |
+`missing_hole · mouse_bite · open_circuit · short · spur · spurious_copper · solder_defect`
 
-Full technique-by-technique analysis, all metrics, and figures:
-**[docs/PROJECT_DOCUMENTATION.md](docs/PROJECT_DOCUMENTATION.md)** / **[.docx](docs/PROJECT_DOCUMENTATION.docx)**.
+The first six follow the PKU PCB defect scheme and are rendered with distinct colour and shape
+signatures; `solder_defect` is rendered as realistic silver-grey solder to match the
+hand-soldered RF boards.
 
----
-
-## Key Findings
-
-1. **Real F1 is variance-dominated** at 11 defect boxes — the top result to report honestly;
-   more labeled real boards is the only reliable improvement.
-2. **Synthetic mAP ≠ real transfer** — techniques that raise synthetic mAP can hurt real
-   performance (e.g. photometric augmentation erased the bright-silver solder cue).
-3. **Data, not architecture, is the ceiling** for the real-world task.
-4. **TTA is the best no-data F1 lever.**
+<p align="center">
+<img src="results/figures/_class_preview.png" width="360">
+<img src="results/figures/_solder_preview.png" width="430"></p>
 
 ---
 
 ## Data
 
-- **MIIC** (Microscopic Images of Integrated Circuits, ICIP 2021) — obtain from the original
-  dataverse release; place `Anomaly_train/`, `Anomaly_test/` under `data/`.
-- **RF_Test/** — 15 real RF board photos (included).
-- **rf_pcb_dataset/_sources/** — 22 Creative-Commons RF board images (included; licenses in
-  `_sources/provenance.csv`, mostly CC BY-SA — attribution required if redistributed).
+- **RF_Test/**: 15 photos of real RF boards collected by the authors. Hand labels (26 solder
+  defects on 8 boards) are in `data_prep/make_labels.py` and `results/metrics/rf_real_labels.json`.
+- **rf_pcb_dataset/_sources/web/**: Creative-Commons RF board photos from Wikimedia Commons,
+  used only as defect-free backgrounds. Sources and licenses are in
+  `rf_pcb_dataset/_sources/provenance.csv` (CC BY-SA images need attribution if redistributed).
+- **MIIC**: not included; obtain it from its original release. It has its own non-commercial
+  research license.
 
----
+## Experimental v2
 
-## Hardware
+`experimental/v2/` holds later, unfinished work on an 8-class RF-specific taxonomy
+(solder blobs, oxidation, trace cracks, missing screws, coil defects) with k-fold training.
+It is not used in the paper and its k-fold results are not yet meaningful.
 
-Developed on an NVIDIA RTX 2050 (4 GB, laptop; power/thermal-limited). All training uses small
-batches and OOM-resilient loops to fit 4 GB.
+## Citation
+
+If you use this code, please cite the paper (details will be added on publication).
 
 ## License
 
-Code: MIT (see [LICENSE](LICENSE)). Included Wikimedia images retain their original CC licenses
-(see `rf_pcb_dataset/_sources/provenance.csv`). MIIC data is subject to its own non-commercial
-research license.
+Code is released under the MIT License (see [LICENSE](LICENSE)). Images in
+`rf_pcb_dataset/_sources/` keep their original Creative-Commons licenses.
